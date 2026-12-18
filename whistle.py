@@ -5,11 +5,9 @@ from ctypes import wintypes
 from collections import Counter
 from contextlib import closing
 import json
-import math
 import os
 from pathlib import Path
 import queue
-import struct
 import tempfile
 import threading
 import time
@@ -40,6 +38,7 @@ SPLIT_NAMES = (
     ("whistle-center.mp3", "whistle-center.wav"),
     ("whistle-end.mp3", "whistle-end.wav"),
 )
+SINGLE_NAMES = ("whistle.mp3", "whistle.wav")
 
 
 def split_paths():
@@ -47,9 +46,21 @@ def split_paths():
             for names in SPLIT_NAMES]
 
 
+def default_single_path():
+    return next((SOUND_DIR / name for name in SINGLE_NAMES if (SOUND_DIR / name).is_file()), SOUND_DIR / SINGLE_NAMES[0])
+
+
+def _default_mode():
+    if all(path.is_file() for path in split_paths()):
+        return "split"
+    if default_single_path().is_file():
+        return "single"
+    return "split"
+
+
 DEFAULT_SETTINGS = {
     "key": "B", "sound": "", "enabled": True,
-    "mode": "split" if all(path.is_file() for path in split_paths()) else "single",
+    "mode": _default_mode(),
     "target": "", "timer": False,
 }
 
@@ -275,26 +286,6 @@ def save_settings(path, settings):
         if temporary_path:
             temporary_path.unlink(missing_ok=True)
 
-
-def make_default_whistle(path):
-    """Make a short, synthetic two-tone whistle without third-party audio."""
-    rate = 22050
-    duration = 0.8
-    samples = []
-    for i in range(int(rate * duration)):
-        t = i / rate
-        envelope = min(1.0, t / 0.04, (duration - t) / 0.12)
-        vibrato = 1.0 + 0.018 * math.sin(2 * math.pi * 7 * t)
-        signal = (
-            0.55 * math.sin(2 * math.pi * 1850 * t * vibrato)
-            + 0.35 * math.sin(2 * math.pi * 2250 * t * vibrato)
-        )
-        samples.append(struct.pack("<h", int(18000 * envelope * signal)))
-    with wave.open(str(path), "wb") as file:
-        file.setnchannels(1)
-        file.setsampwidth(2)
-        file.setframerate(rate)
-        file.writeframes(b"".join(samples))
 
 
 class KeyPressFilter:
@@ -624,9 +615,6 @@ class App:
         root.iconphoto(True, *self.icons)
         root.resizable(False, False)
         self.events = queue.Queue(maxsize=MAX_INPUT_EVENTS)
-        self.temp = tempfile.TemporaryDirectory(prefix="guard-whistle-")
-        self.default_sound = Path(self.temp.name) / "whistle.wav"
-        make_default_whistle(self.default_sound)
         try:
             self.settings = load_settings(SETTINGS_PATH)
         except (OSError, ValueError, json.JSONDecodeError) as error:
@@ -634,12 +622,13 @@ class App:
             self.settings = DEFAULT_SETTINGS.copy()
 
         self.player = AudioPlayer()
+        _sound_path = self.settings["sound"] or default_single_path()
         try:
-            self.player.open(self.settings["sound"] or self.default_sound)
+            self.player.open(_sound_path)
         except (OSError, RuntimeError, ValueError) as error:
-            messagebox.showwarning(APP_NAME, f"Could not open the saved sound: {error}\nUsing the built-in whistle.", parent=root)
+            messagebox.showwarning(APP_NAME, f"Could not open the saved sound: {error}\nTrying the folder whistle.", parent=root)
             self.settings["sound"] = ""
-            self.player.open(self.default_sound)
+            self.player.open(default_single_path())
 
         self.split_player = None
         if self.settings["mode"] == "split":
@@ -687,8 +676,7 @@ class App:
         buttons = ttk.Frame(frame)
         buttons.grid(row=4, column=0, columnspan=3, sticky="w", pady=12)
         ttk.Button(buttons, text="Choose MP3 or WAV...", command=self.choose_sound).pack(side="left")
-        ttk.Button(buttons, text="Use built-in", command=self.use_default).pack(side="left", padx=6)
-        ttk.Button(buttons, text="Use split whistle", command=self.use_split).pack(side="left")
+        ttk.Button(buttons, text="Use default whistle", command=self.use_split).pack(side="left", padx=6)
         test = ttk.Button(buttons, text="Hold to test")
         test.pack(side="left", padx=6)
         test.bind("<ButtonPress-1>", self.test_press)
@@ -715,7 +703,7 @@ class App:
         if self.settings["mode"] == "split":
             self.sound_label.set("Split whistle: start, looping center, end")
         else:
-            self.sound_label.set(self.settings["sound"] or "Built-in synthetic whistle")
+            self.sound_label.set(self.settings["sound"] or str(default_single_path()))
 
     def persist(self):
         try:
@@ -790,12 +778,10 @@ class App:
         if path:
             self.set_sound(path)
 
-    def use_default(self):
-        self.set_sound("")
 
     def set_sound(self, path):
         try:
-            self.player.open(path or self.default_sound)
+            self.player.open(path or default_single_path())
         except (OSError, RuntimeError, ValueError) as error:
             messagebox.showerror(APP_NAME, f"Could not open the sound: {error}", parent=self.root)
             return
@@ -958,7 +944,6 @@ class App:
                 self.split_player.close()
             if self.door_overlay:
                 self.door_overlay.close()
-            self.temp.cleanup()
         except (OSError, RuntimeError) as error:
             messagebox.showerror(APP_NAME, f"Could not cleanly close: {error}", parent=self.root)
         self.root.destroy()
