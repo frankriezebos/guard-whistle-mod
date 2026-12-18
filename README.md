@@ -1,6 +1,6 @@
 # Guard Whistle
 
-A Windows companion for any train simulator game like Train Simulator Classic. Hold **B** to play a guard whistle while the game is focused. The application does not modify the game; the sound plays through Windows, not from a location in the simulated world.
+A Windows companion for any train simulator game like Train Simulator Classic or Train Sim World. It works in any game or application. Hold **B** to play a guard whistle while the game is focused. The application does not modify the game; the sound plays through Windows, not from a location in the simulated world.
 
 - You can use the default whistle sound or upload your own mp3 of wav file.
 - You can enable a timer overlay for TSC Quick Drive / Free Roam mode.
