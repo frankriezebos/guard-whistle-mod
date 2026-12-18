@@ -45,7 +45,7 @@ Audio files are limited to 64 MB and 120 seconds, and decoded to bounded tempora
 
 ## Sound attribution
 
-The default split whistle is derived from [Referee Whistle Blow Gymnasium](https://pixabay.com/sound-effects/film-special-effects-referee-whistle-blow-gymnasium-6320/) by SpliceSound (Freesound), via Pixabay. The separately generated built-in synthetic whistle does not use this recording.
+The default split whistle is derived from [Referee Whistle Blow Gymnasium](https://pixabay.com/sound-effects/film-special-effects-referee-whistle-blow-gymnasium-6320/) by SpliceSound (Freesound), via Pixabay. 
 
 ## Last notes
 
