@@ -2,7 +2,11 @@
 
 A Windows companion for any train simulator game like Train Simulator Classic. Hold **B** to play a guard whistle while the game is focused. The application does not modify the game; the sound plays through Windows, not from a location in the simulated world.
 
-## Run
+## In action
+
+[![Video](https://img.youtube.com/vi/nmnIq5AcPMU/0.jpg)](https://www.youtube.com/watch?v=nmnIq5AcPMU)
+
+## How to install?
 
 1. Install Python 3 for Windows with tkinter from [python.org](https://www.python.org/downloads/), if it is not already installed.
 2. Open a terminal in this folder and run `py -3 -m pip install -r requirements.txt` (or `python -m pip install -r requirements.txt` if `py` is unavailable).
