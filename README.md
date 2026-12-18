@@ -4,6 +4,8 @@ A Windows companion for any train simulator game like Train Simulator Classic. H
 
 - You can use the default whistle sound or upload your own mp3 of wav file.
 - You can enable a timer overlay for TSC Quick Drive / Free Roam mode.
+- You can enable auto whistle when using the door timer
+- You change the seconds of the timer
 - You can change the hotkey
 - When using the default whistle split sound, you can hold the assigned key to extend your whistle sound.
 
@@ -15,13 +17,17 @@ A Windows companion for any train simulator game like Train Simulator Classic. H
 
 ## How to install?
 
-1. Install Python 3 for Windows with tkinter from [python.org](https://www.python.org/downloads/), if it is not already installed.
-2. Open a terminal in this folder and run `py -3 -m pip install -r requirements.txt` (or `python -m pip install -r requirements.txt` if `py` is unavailable).
-3. Double-click `Start Guard Whistle.bat`. Keep the window open while playing; it can be minimized.
-4. With the three split clips in this folder, select **Use split whistle** if it is not already selected. The whistle starts with `whistle-start.mp3`, `whistle-center.mp3` while held, and finishes with `whistle-end.mp3` when released. Hold **Hold to test** to check playback. A short press still plays the complete start and end. Presses released while the previous whistle is finishing are not replayed later.
-5. To use one recording instead, choose **Choose MP3 or WAV** or **Use built-in**. A single sound plays once per press. Choose **Use split whistle** to return to the three-clip mode.
-6. Choose another key or disable the global key in the window if needed. To restrict the whistle to one program, select its window name under **Application**. Open the program first and use **Refresh** if it is not listed. The default, **All applications**, preserves the original global behavior.
-7. Optionally enable **TSC door timer**. Pressing **T** while Train Simulator Classic is foreground starts or restarts a 30-second timer. A visual overlay says **SOUND WHISTLE NOW** from 23 up to 26 seconds elapsed. It does not play the whistle automatically.
+1. Download the latest version of this app over here: [Releases](https://github.com/frankriezebos/guard-whistle-mod/releases)
+2. Install Python 3 for Windows with tkinter from [python.org](https://www.python.org/downloads/), if it is not already installed.
+3. Open a terminal in this folder and run `py -3 -m pip install -r requirements.txt` (or `python -m pip install -r requirements.txt` if `py` is unavailable).
+4. Double-click `Start Guard Whistle.bat`. Keep the window open while playing; it can be minimized.
+
+## How does it work?
+
+1. With the three split clips in this folder, select **Use split whistle** if it is not already selected. The whistle starts with `whistle-start.mp3`, `whistle-center.mp3` while held, and finishes with `whistle-end.mp3` when released. Hold **Hold to test** to check playback. A short press still plays the complete start and end. Presses released while the previous whistle is finishing are not replayed later.
+2. To use one recording instead, choose **Choose MP3 or WAV** or **Use built-in**. A single sound plays once per press. Choose **Use split whistle** to return to the three-clip mode.
+3. Choose another key or disable the global key in the window if needed. To restrict the whistle to one program, select its window name under **Application**. Open the program first and use **Refresh** if it is not listed. The default, **All applications**, preserves the original global behavior.
+4. Optionally enable **TSC door timer**. Pressing **T** while Train Simulator Classic is foreground starts or restarts a 30-second timer. A visual overlay says **SOUND WHISTLE NOW** from 23 up to 26 seconds elapsed. It does not play the whistle automatically.
 
 The timer is an estimate triggered by T, not a reading of the actual doors. Every T press restarts it, even if the doors are closing or the train has a different door cycle. It recognizes the standard 32-bit, 64-bit and DX12 Train Simulator Classic executables. The overlay does not inject into the game and may not appear in exclusive fullscreen; use windowed or borderless mode if necessary.
 
