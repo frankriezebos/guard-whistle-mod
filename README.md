@@ -49,6 +49,6 @@ The default split whistle is derived from [Referee Whistle Blow Gymnasium](https
 
 ## Last notes
 
-- This app is vibecoded with love by Frank Riezebos using GitHub Copilot for the Train Sim community :)
+- This app is vibecoded with love by Frank Riezebos using GitHub Copilot and Kiro for the Train Sim community :)
 - Open source repository on GitHub
 - Python coding language
