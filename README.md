@@ -2,12 +2,21 @@
 
 A Windows companion for any train simulator game like Train Simulator Classic. Hold **B** to play a guard whistle while the game is focused. The application does not modify the game; the sound plays through Windows, not from a location in the simulated world.
 
-## Run
+- You can use the default whistle sound or upload your own mp3 of wav file.
+- You can enable a timer overlay for TSC Quick Drive / Free Roam mode.
+- You can change the hotkey
+- When using the default whistle split sound, you can hold the assigned key to extend your whistle sound.
+
+## In action
+
+[![Video](https://img.youtube.com/vi/nmnIq5AcPMU/0.jpg)](https://www.youtube.com/watch?v=nmnIq5AcPMU)
+
+## How to install?
 
 1. Install Python 3 for Windows with tkinter from [python.org](https://www.python.org/downloads/), if it is not already installed.
 2. Open a terminal in this folder and run `py -3 -m pip install -r requirements.txt` (or `python -m pip install -r requirements.txt` if `py` is unavailable).
 3. Double-click `Start Guard Whistle.bat`. Keep the window open while playing; it can be minimized.
-4. With the three split clips in this folder, select **Use split whistle** if it is not already selected. The whistle starts with `whistle-start.mp3`, repeats `whistle-center.mp3` or `whistle-center.wav` while held, and finishes with `whistle-end.mp3` when released. Hold **Hold to test** to check playback. A short press still plays the complete start and end. Presses released while the previous whistle is finishing are not replayed later.
+4. With the three split clips in this folder, select **Use split whistle** if it is not already selected. The whistle starts with `whistle-start.mp3`, `whistle-center.mp3` while held, and finishes with `whistle-end.mp3` when released. Hold **Hold to test** to check playback. A short press still plays the complete start and end. Presses released while the previous whistle is finishing are not replayed later.
 5. To use one recording instead, choose **Choose MP3 or WAV** or **Use built-in**. A single sound plays once per press. Choose **Use split whistle** to return to the three-clip mode.
 6. Choose another key or disable the global key in the window if needed. To restrict the whistle to one program, select its window name under **Application**. Open the program first and use **Refresh** if it is not listed. The default, **All applications**, preserves the original global behavior.
 7. Optionally enable **TSC door timer**. Pressing **T** while Train Simulator Classic is foreground starts or restarts a 30-second timer. A visual overlay says **SOUND WHISTLE NOW** from 23 up to 26 seconds elapsed. It does not play the whistle automatically.
