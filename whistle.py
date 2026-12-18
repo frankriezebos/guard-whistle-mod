@@ -61,7 +61,7 @@ def _default_mode():
 DEFAULT_SETTINGS = {
     "key": "B", "sound": "", "enabled": True,
     "mode": _default_mode(),
-    "target": "", "timer": False,
+    "target": "", "timer": False, "timer_seconds": DOOR_TIMER_SECONDS, "auto_whistle": False,
 }
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -263,11 +263,16 @@ def load_settings(path):
         or settings.get("mode", DEFAULT_SETTINGS["mode"]) not in ("single", "split")
         or not isinstance(settings.get("target", ""), str)
         or not isinstance(settings.get("timer", False), bool)
+        or not isinstance(settings.get("timer_seconds", DOOR_TIMER_SECONDS), int)
+        or not (5 <= settings.get("timer_seconds", DOOR_TIMER_SECONDS) <= 300)
+        or not isinstance(settings.get("auto_whistle", False), bool)
     ):
         raise ValueError("Settings are invalid.")
     settings.setdefault("mode", DEFAULT_SETTINGS["mode"])
     settings.setdefault("target", "")
     settings.setdefault("timer", False)
+    settings.setdefault("timer_seconds", DOOR_TIMER_SECONDS)
+    settings.setdefault("auto_whistle", False)
     if settings["target"] and (not Path(settings["target"]).is_absolute() or Path(settings["target"]).suffix.lower() != ".exe"):
         raise ValueError("The saved application path is invalid.")
     return settings
@@ -541,9 +546,11 @@ class SplitPlayer:
 class DoorTimer:
     def __init__(self):
         self.started = None
+        self.seconds = DOOR_TIMER_SECONDS
 
-    def start(self, now):
+    def start(self, now, seconds):
         self.started = now
+        self.seconds = seconds
 
     def clear(self):
         self.started = None
@@ -552,15 +559,17 @@ class DoorTimer:
         if self.started is None:
             return None
         elapsed = max(0, now - self.started)
-        remaining = max(0, DOOR_TIMER_SECONDS - elapsed)
-        if elapsed < 23:
-            return f"Doors: {remaining:04.1f}s remaining", "#242424"
-        if elapsed < 26:
-            return f"SOUND WHISTLE NOW\n{remaining:04.1f}s remaining", "#a00000"
-        if elapsed < DOOR_TIMER_SECONDS:
-            return f"Whistle window passed\n{remaining:04.1f}s remaining", "#7a4d00"
-        if elapsed < DOOR_TIMER_SECONDS + 2:
-            return f"{DOOR_TIMER_SECONDS}-second timer finished", "#242424"
+        remaining = max(0, self.seconds - elapsed)
+        whistle_start = max(0, self.seconds - 7)
+        whistle_end = max(0, self.seconds - 4)
+        if elapsed < whistle_start:
+            return f"Doors: {remaining:04.1f}s remaining", "#242424", False
+        if elapsed < whistle_end:
+            return f"SOUND WHISTLE NOW\n{remaining:04.1f}s remaining", "#a00000", True
+        if elapsed < self.seconds:
+            return f"Whistle window passed\n{remaining:04.1f}s remaining", "#7a4d00", False
+        if elapsed < self.seconds + 2:
+            return f"{self.seconds}-second timer finished", "#242424", False
         self.clear()
         return None
 
@@ -650,6 +659,9 @@ class App:
         self.target = tk.StringVar(value=ALL_APPS)
         self.application_paths = {}
         self.timer_enabled = tk.BooleanVar(value=self.settings["timer"])
+        self.timer_seconds = tk.IntVar(value=self.settings["timer_seconds"])
+        self.auto_whistle = tk.BooleanVar(value=self.settings["auto_whistle"])
+        self.auto_whistled = False
         self.sound_label = tk.StringVar()
         self.status = tk.StringVar()
 
@@ -667,24 +679,39 @@ class App:
         self.applications.grid(row=1, column=1, sticky="ew", padx=8, pady=(12, 0))
         self.applications.bind("<<ComboboxSelected>>", self.change_target)
         ttk.Button(frame, text="Refresh", command=self.refresh_applications).grid(row=1, column=2, sticky="w", pady=(12, 0))
-        ttk.Checkbutton(frame, text=f"TSC door timer (T starts {DOOR_TIMER_SECONDS} seconds)", variable=self.timer_enabled,
-                        command=self.change_timer).grid(row=2, column=0, columnspan=3, sticky="w", pady=(10, 0))
-        ttk.Label(frame, text="Sound:").grid(row=3, column=0, sticky="nw", pady=(14, 0))
+        ttk.Checkbutton(frame, text="TSC door timer (T starts timer)", variable=self.timer_enabled,
+                        command=self.change_timer).grid(row=2, column=0, sticky="w", pady=(10, 0))
+        self.timer_seconds_frame = ttk.Frame(frame)
+        self.timer_seconds_frame.grid(row=2, column=1, columnspan=2, sticky="w", pady=(10, 0), padx=8)
+        ttk.Label(self.timer_seconds_frame, text="Seconds:").pack(side="left")
+        seconds_spin = ttk.Spinbox(self.timer_seconds_frame, from_=5, to=300, width=5,
+                    textvariable=self.timer_seconds, command=self.change_timer_seconds)
+        seconds_spin.pack(side="left", padx=(4, 0))
+        seconds_spin.bind("<FocusOut>", lambda _e: self.change_timer_seconds())
+        seconds_spin.bind("<Return>", lambda _e: self.change_timer_seconds())
+        if not self.settings["timer"]:
+            self.timer_seconds_frame.grid_remove()
+        self.auto_whistle_check = ttk.Checkbutton(frame, text="Auto-sound whistle at the whistle window",
+                                                  variable=self.auto_whistle, command=self.change_auto_whistle)
+        self.auto_whistle_check.grid(row=3, column=0, columnspan=3, sticky="w", padx=(20, 0))
+        if not self.settings["timer"]:
+            self.auto_whistle_check.grid_remove()
+        ttk.Label(frame, text="Sound:").grid(row=4, column=0, sticky="nw", pady=(14, 0))
         ttk.Label(frame, textvariable=self.sound_label, wraplength=360).grid(
-            row=3, column=1, columnspan=2, sticky="w", padx=8, pady=(14, 0)
+            row=4, column=1, columnspan=2, sticky="w", padx=8, pady=(14, 0)
         )
         buttons = ttk.Frame(frame)
-        buttons.grid(row=4, column=0, columnspan=3, sticky="w", pady=12)
+        buttons.grid(row=5, column=0, columnspan=3, sticky="w", pady=12)
         ttk.Button(buttons, text="Choose MP3 or WAV...", command=self.choose_sound).pack(side="left")
         ttk.Button(buttons, text="Use default whistle", command=self.use_split).pack(side="left", padx=6)
         test = ttk.Button(buttons, text="Hold to test")
         test.pack(side="left", padx=6)
         test.bind("<ButtonPress-1>", self.test_press)
         test.bind("<ButtonRelease-1>", self.test_release)
-        ttk.Label(frame, textvariable=self.status, wraplength=640).grid(row=5, column=0, columnspan=3, sticky="w")
+        ttk.Label(frame, textvariable=self.status, wraplength=640).grid(row=6, column=0, columnspan=3, sticky="w")
         credit = ttk.Label(frame, text="Default split sound: SpliceSound (Freesound) / Pixabay", cursor="hand2",
                            foreground="blue")
-        credit.grid(row=6, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        credit.grid(row=7, column=0, columnspan=3, sticky="w", pady=(10, 0))
         credit.bind("<Button-1>", self.open_attribution)
         self.update_sound_label()
         self.update_status()
@@ -757,10 +784,30 @@ class App:
     def change_timer(self):
         self.settings["timer"] = self.timer_enabled.get()
         self.hook.timer_enabled = self.settings["timer"]
-        if not self.settings["timer"]:
+        if self.settings["timer"]:
+            self.timer_seconds_frame.grid()
+            self.auto_whistle_check.grid()
+        else:
+            self.timer_seconds_frame.grid_remove()
+            self.auto_whistle_check.grid_remove()
             self.door_timer.clear()
+            self.auto_whistled = False
             if self.door_overlay:
                 self.door_overlay.hide()
+        self.persist()
+
+    def change_timer_seconds(self):
+        try:
+            value = int(self.timer_seconds.get())
+        except (ValueError, tk.TclError):
+            return
+        if not 5 <= value <= 300:
+            return
+        self.settings["timer_seconds"] = value
+        self.persist()
+
+    def change_auto_whistle(self):
+        self.settings["auto_whistle"] = self.auto_whistle.get()
         self.persist()
 
     def update_status(self):
@@ -861,7 +908,8 @@ class App:
         try:
             if not self.door_overlay:
                 self.door_overlay = DoorOverlay(self.root)
-            self.door_timer.start(started)
+            self.door_timer.start(started, self.settings["timer_seconds"])
+            self.auto_whistled = False
             self.update_door_timer()
         except (OSError, tk.TclError) as error:
             self.door_timer.clear()
@@ -873,7 +921,15 @@ class App:
         display = self.door_timer.display(time.monotonic())
         try:
             if display:
-                self.door_overlay.show(*display)
+                text, color, in_window = display
+                self.door_overlay.show(text, color)
+                if in_window and self.settings["auto_whistle"] and not self.auto_whistled:
+                    self.auto_whistled = True
+                    if self.settings["mode"] == "split":
+                        self.split_player.sequence.press("auto")
+                        self.root.after(1500, lambda: self.split_player.sequence.release("auto"))
+                    else:
+                        self.play()
             else:
                 self.door_overlay.hide()
         except (OSError, tk.TclError) as error:
