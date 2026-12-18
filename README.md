@@ -22,6 +22,13 @@ A Windows companion for any train simulator game like Train Simulator Classic. H
 3. Open a terminal in this folder and run `py -3 -m pip install -r requirements.txt` (or `python -m pip install -r requirements.txt` if `py` is unavailable).
 4. Double-click `Start Guard Whistle.bat`. Keep the window open while playing; it can be minimized.
 
+## How to only play the whistle in the game?
+
+1. Open the game first, for example Train Simulator Classic or Train Sim World
+2. Press alt+tab
+3. Run Start Guard Whistle.bat
+4. Choose the game in the application list
+
 ## How does it work?
 
 1. With the three split clips in this folder, select **Use split whistle** if it is not already selected. The whistle starts with `whistle-start.mp3`, `whistle-center.mp3` while held, and finishes with `whistle-end.mp3` when released. Hold **Hold to test** to check playback. A short press still plays the complete start and end. Presses released while the previous whistle is finishing are not replayed later.
