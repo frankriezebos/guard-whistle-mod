@@ -7,6 +7,8 @@ A Windows companion for any train simulator game like Train Simulator Classic. H
 - You can change the hotkey
 - When using the default whistle split sound, you can hold the assigned key to extend your whistle sound.
 
+![App](https://github.com/frankriezebos/guard-whistle-mod/blob/main/app.png "App")
+
 ## In action
 
 [![Video](https://img.youtube.com/vi/nmnIq5AcPMU/0.jpg)](https://www.youtube.com/watch?v=nmnIq5AcPMU)
