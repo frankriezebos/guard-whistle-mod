@@ -1,6 +1,6 @@
 # Guard Whistle
 
-A Windows companion for Train Simulator Classic. Hold **B** to play a guard whistle while the game is focused. The application does not modify the game; the sound plays through Windows, not from a location in the simulated world.
+A Windows companion for train simulator games like Train Simulator Classic. Hold **B** to play a guard whistle while the game is focused. The application does not modify the game; the sound plays through Windows, not from a location in the simulated world.
 
 ## Run
 
