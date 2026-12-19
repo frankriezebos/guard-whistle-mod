@@ -16,6 +16,8 @@ from tkinter import filedialog, messagebox, ttk
 import wave
 
 import random
+import urllib.request
+import webbrowser
 
 import miniaudio
 
@@ -23,6 +25,9 @@ from whistle_icon import ICON_DATA
 
 
 APP_NAME = "Guard Whistle"
+APP_VERSION = "1.1.0"
+RELEASES_URL = "https://github.com/frankriezebos/guard-whistle-mod/releases"
+RELEASES_API_URL = "https://api.github.com/repos/frankriezebos/guard-whistle-mod/releases/latest"
 ALL_APPS = "All applications"
 TRAIN_EXECUTABLES = {"railworks.exe", "railworks64.exe", "railworksdx12_64.exe"}
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
@@ -246,6 +251,27 @@ def decode_audio(path):
     if not samples:
         raise ValueError("The audio file contains no samples.")
     return bytes(samples)
+
+
+def check_for_update(callback):
+    """Fetch the latest release tag in a background thread and call callback(tag) if newer."""
+    def _run():
+        try:
+            req = urllib.request.Request(RELEASES_API_URL,
+                                         headers={"Accept": "application/vnd.github+json",
+                                                  "User-Agent": APP_NAME})
+            with urllib.request.urlopen(req, timeout=8) as response:
+                data = json.loads(response.read().decode())
+            tag = data.get("tag_name", "").lstrip("v")
+            if not tag:
+                return
+            latest = tuple(int(x) for x in tag.split("."))
+            current = tuple(int(x) for x in APP_VERSION.split("."))
+            if latest > current:
+                callback(tag)
+        except Exception:
+            pass  # Silently ignore network errors, timeouts, bad responses
+    threading.Thread(target=_run, name="update-check", daemon=True).start()
 
 
 def load_settings(path):
@@ -796,11 +822,15 @@ class App:
         test.bind("<ButtonPress-1>", self.test_press)
         test.bind("<ButtonRelease-1>", self.test_release)
         ttk.Label(frame, textvariable=self.status, wraplength=640).grid(row=6, column=0, columnspan=3, sticky="w")
+        self.update_label = ttk.Label(frame, text="", cursor="hand2", foreground="blue")
+        self.update_label.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.update_label.bind("<Button-1>", self._open_releases)
         self.update_sounds_listbox()
         self.update_status()
         self.refresh_applications()
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(30, self.process_events)
+        check_for_update(self._on_update_found)
 
 
     def update_sounds_listbox(self):
@@ -911,6 +941,18 @@ class App:
             self.status.set(f"Whistle enabled for {scope}. The key is also sent to the active application.")
         else:
             self.status.set("Whistle key disabled.")
+
+    def _on_update_found(self, tag):
+        self.root.after(0, lambda: self.update_label.configure(
+            text=f"Update available: version {tag} — click to download"
+        ))
+
+    def _open_releases(self, _event=None):
+        try:
+            if not webbrowser.open(RELEASES_URL):
+                raise RuntimeError("No web browser was available.")
+        except (OSError, RuntimeError, webbrowser.Error) as error:
+            messagebox.showerror(APP_NAME, f"Could not open releases page: {error}", parent=self.root)
 
     def add_sound(self):
         paths = filedialog.askopenfilenames(
