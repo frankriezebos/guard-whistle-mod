@@ -14,7 +14,8 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import wave
-import webbrowser
+
+import random
 
 import miniaudio
 
@@ -22,7 +23,6 @@ from whistle_icon import ICON_DATA
 
 
 APP_NAME = "Guard Whistle"
-ATTRIBUTION_URL = "https://pixabay.com/sound-effects/film-special-effects-referee-whistle-blow-gymnasium-6320/"
 ALL_APPS = "All applications"
 TRAIN_EXECUTABLES = {"railworks.exe", "railworks64.exe", "railworksdx12_64.exe"}
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
@@ -61,7 +61,8 @@ def _default_mode():
 DEFAULT_SETTINGS = {
     "key": "B", "sound": "", "enabled": True,
     "mode": _default_mode(),
-    "target": "", "timer": False, "timer_seconds": DOOR_TIMER_SECONDS, "auto_whistle": False,
+    "target": "", "timer": False, "timer_seconds": DOOR_TIMER_SECONDS,
+    "auto_whistle": False, "extra_sounds": [],
 }
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -266,6 +267,8 @@ def load_settings(path):
         or not isinstance(settings.get("timer_seconds", DOOR_TIMER_SECONDS), int)
         or not (5 <= settings.get("timer_seconds", DOOR_TIMER_SECONDS) <= 300)
         or not isinstance(settings.get("auto_whistle", False), bool)
+        or not isinstance(settings.get("extra_sounds", []), list)
+        or not all(isinstance(s, str) for s in settings.get("extra_sounds", []))
     ):
         raise ValueError("Settings are invalid.")
     settings.setdefault("mode", DEFAULT_SETTINGS["mode"])
@@ -273,6 +276,7 @@ def load_settings(path):
     settings.setdefault("timer", False)
     settings.setdefault("timer_seconds", DOOR_TIMER_SECONDS)
     settings.setdefault("auto_whistle", False)
+    settings.setdefault("extra_sounds", [])
     if settings["target"] and (not Path(settings["target"]).is_absolute() or Path(settings["target"]).suffix.lower() != ".exe"):
         raise ValueError("The saved application path is invalid.")
     return settings
@@ -398,11 +402,17 @@ class KeyboardHook:
 
 
 class AudioPlayer:
+    _global_id = 0
+
     def __init__(self):
         self.alias = None
-        self.next_id = 0
         self.temp = tempfile.TemporaryDirectory(prefix="guard-whistle-audio-")
         self.decoded_path = None
+
+    @classmethod
+    def _next_alias(cls):
+        cls._global_id += 1
+        return f"guardwhistle{cls._global_id}"
 
     @staticmethod
     def command(command):
@@ -417,8 +427,7 @@ class AudioPlayer:
         path = Path(path).resolve()
         if '"' in str(path):
             raise ValueError("The sound path contains an unsupported quote character.")
-        self.next_id += 1
-        alias = f"guardwhistle{self.next_id}"
+        alias = self._next_alias()
         decoded_path = None
         try:
             decoded = decode_audio(path)
@@ -459,6 +468,64 @@ class AudioPlayer:
             self.command(f"close {self.alias}")
             self.alias = None
         self.temp.cleanup()
+
+
+class RandomAudioPlayer:
+    """Holds a pool of AudioPlayers and picks one at random on each play(), avoiding immediate repeats."""
+
+    def __init__(self):
+        self.players = []   # list of AudioPlayer
+        self.last_index = None
+
+    def load(self, paths):
+        """Replace the pool with players for the given list of paths. Raises on any failure."""
+        new_players = []
+        try:
+            for path in paths:
+                p = AudioPlayer()
+                p.open(path)
+                new_players.append(p)
+        except Exception:
+            for p in new_players:
+                try:
+                    p.close()
+                except RuntimeError:
+                    pass
+            raise
+        for p in self.players:
+            try:
+                p.close()
+            except RuntimeError:
+                pass
+        self.players = new_players
+        self.last_index = None
+
+    def play(self):
+        if not self.players:
+            raise RuntimeError("No sounds are loaded.")
+        if len(self.players) == 1:
+            self.players[0].play()
+            return
+        candidates = [i for i in range(len(self.players)) if i != self.last_index]
+        index = random.choice(candidates)
+        self.last_index = index
+        self.players[index].play()
+
+    def stop(self):
+        for p in self.players:
+            try:
+                p.stop()
+            except RuntimeError:
+                pass
+
+    def close(self):
+        for p in self.players:
+            try:
+                p.close()
+            except RuntimeError:
+                pass
+        self.players = []
+        self.last_index = None
 
 
 class SplitSequence:
@@ -630,14 +697,30 @@ class App:
             messagebox.showwarning(APP_NAME, f"Could not load settings: {error}\nUsing defaults.", parent=root)
             self.settings = DEFAULT_SETTINGS.copy()
 
-        self.player = AudioPlayer()
-        _sound_path = self.settings["sound"] or default_single_path()
+        self.player = RandomAudioPlayer()
+        _all_sounds = [self.settings["sound"]] + self.settings["extra_sounds"] if self.settings["sound"] else self.settings["extra_sounds"]
+        if not _all_sounds:
+            _all_sounds = [str(default_single_path())]
+        _failed = []
+        _good = []
+        for _p in _all_sounds:
+            try:
+                validate_audio(Path(_p))
+                _good.append(_p)
+            except (OSError, ValueError):
+                _failed.append(_p)
+        if _failed:
+            messagebox.showwarning(APP_NAME, f"Could not open {len(_failed)} saved sound(s). They have been removed.", parent=root)
+        if not _good:
+            _good = [str(default_single_path())]
         try:
-            self.player.open(_sound_path)
+            self.player.load([Path(p) for p in _good])
         except (OSError, RuntimeError, ValueError) as error:
-            messagebox.showwarning(APP_NAME, f"Could not open the saved sound: {error}\nTrying the folder whistle.", parent=root)
-            self.settings["sound"] = ""
-            self.player.open(default_single_path())
+            messagebox.showwarning(APP_NAME, f"Could not open sounds: {error}\nUsing folder whistle.", parent=root)
+            self.player.load([default_single_path()])
+            _good = [str(default_single_path())]
+        self.settings["sound"] = _good[0] if _good else ""
+        self.settings["extra_sounds"] = _good[1:]
 
         self.split_player = None
         if self.settings["mode"] == "split":
@@ -662,7 +745,6 @@ class App:
         self.timer_seconds = tk.IntVar(value=self.settings["timer_seconds"])
         self.auto_whistle = tk.BooleanVar(value=self.settings["auto_whistle"])
         self.auto_whistled = False
-        self.sound_label = tk.StringVar()
         self.status = tk.StringVar()
 
         frame = ttk.Frame(root, padding=16)
@@ -696,41 +778,54 @@ class App:
         self.auto_whistle_check.grid(row=3, column=0, columnspan=3, sticky="w", padx=(20, 0))
         if not self.settings["timer"]:
             self.auto_whistle_check.grid_remove()
-        ttk.Label(frame, text="Sound:").grid(row=4, column=0, sticky="nw", pady=(14, 0))
-        ttk.Label(frame, textvariable=self.sound_label, wraplength=360).grid(
-            row=4, column=1, columnspan=2, sticky="w", padx=8, pady=(14, 0)
-        )
+        ttk.Label(frame, text="Sounds:").grid(row=4, column=0, sticky="nw", pady=(14, 0))
+        sounds_frame = ttk.Frame(frame)
+        sounds_frame.grid(row=4, column=1, columnspan=2, sticky="ew", padx=8, pady=(14, 0))
+        self.sounds_listbox = tk.Listbox(sounds_frame, height=4, selectmode=tk.SINGLE, width=50)
+        sounds_scroll = ttk.Scrollbar(sounds_frame, orient="vertical", command=self.sounds_listbox.yview)
+        self.sounds_listbox.configure(yscrollcommand=sounds_scroll.set)
+        self.sounds_listbox.pack(side="left", fill="both", expand=True)
+        sounds_scroll.pack(side="left", fill="y")
         buttons = ttk.Frame(frame)
         buttons.grid(row=5, column=0, columnspan=3, sticky="w", pady=12)
-        ttk.Button(buttons, text="Choose MP3 or WAV...", command=self.choose_sound).pack(side="left")
-        ttk.Button(buttons, text="Use default whistle", command=self.use_split).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Add sound...", command=self.add_sound).pack(side="left")
+        ttk.Button(buttons, text="Remove selected", command=self.remove_sound).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Use default whistle", command=self.use_split).pack(side="left")
         test = ttk.Button(buttons, text="Hold to test")
         test.pack(side="left", padx=6)
         test.bind("<ButtonPress-1>", self.test_press)
         test.bind("<ButtonRelease-1>", self.test_release)
         ttk.Label(frame, textvariable=self.status, wraplength=640).grid(row=6, column=0, columnspan=3, sticky="w")
-        credit = ttk.Label(frame, text="Default split sound: SpliceSound (Freesound) / Pixabay", cursor="hand2",
-                           foreground="blue")
-        credit.grid(row=7, column=0, columnspan=3, sticky="w", pady=(10, 0))
-        credit.bind("<Button-1>", self.open_attribution)
-        self.update_sound_label()
+        self.update_sounds_listbox()
         self.update_status()
         self.refresh_applications()
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(30, self.process_events)
 
-    def open_attribution(self, _event=None):
-        try:
-            if not webbrowser.open(ATTRIBUTION_URL):
-                raise RuntimeError("No web browser was available.")
-        except (OSError, RuntimeError, webbrowser.Error) as error:
-            messagebox.showerror(APP_NAME, f"Could not open attribution: {error}", parent=self.root)
 
-    def update_sound_label(self):
+    def update_sounds_listbox(self):
+        self.sounds_listbox.delete(0, tk.END)
         if self.settings["mode"] == "split":
-            self.sound_label.set("Split whistle: start, looping center, end")
+            self.sounds_listbox.insert(tk.END, "Split whistle: start, looping center, end")
         else:
-            self.sound_label.set(self.settings["sound"] or str(default_single_path()))
+            all_sounds = ([self.settings["sound"]] if self.settings["sound"] else []) + self.settings["extra_sounds"]
+            if not all_sounds:
+                all_sounds = [str(default_single_path())]
+            for s in all_sounds:
+                self.sounds_listbox.insert(tk.END, s)
+
+    def _all_sound_paths(self):
+        paths = ([self.settings["sound"]] if self.settings["sound"] else []) + self.settings["extra_sounds"]
+        return paths if paths else [str(default_single_path())]
+
+    def _reload_player(self, paths):
+        """Load paths into the random player. Returns True on success."""
+        try:
+            self.player.load([Path(p) for p in paths])
+        except (OSError, RuntimeError, ValueError) as error:
+            messagebox.showerror(APP_NAME, f"Could not open the sound: {error}", parent=self.root)
+            return False
+        return True
 
     def persist(self):
         try:
@@ -817,27 +912,48 @@ class App:
         else:
             self.status.set("Whistle key disabled.")
 
-    def choose_sound(self):
-        path = filedialog.askopenfilename(
-            parent=self.root, title="Choose a whistle sound",
+    def add_sound(self):
+        paths = filedialog.askopenfilenames(
+            parent=self.root, title="Add whistle sounds",
             filetypes=[("Audio files", "*.mp3 *.wav"), ("MP3 files", "*.mp3"), ("WAV files", "*.wav")],
         )
-        if path:
-            self.set_sound(path)
-
-
-    def set_sound(self, path):
-        try:
-            self.player.open(path or default_single_path())
-        except (OSError, RuntimeError, ValueError) as error:
-            messagebox.showerror(APP_NAME, f"Could not open the sound: {error}", parent=self.root)
+        if not paths:
             return
-        self.settings["sound"] = path
+        current = self._all_sound_paths()
+        # Deduplicate: skip paths already in the list
+        new_paths = [p for p in paths if p not in current]
+        if not new_paths:
+            return
+        combined = current + new_paths
+        if not self._reload_player(combined):
+            return
+        self.settings["sound"] = combined[0]
+        self.settings["extra_sounds"] = combined[1:]
         self.settings["mode"] = "single"
         if self.split_player:
             self.split_player.sequence.cancel()
         self.active_key = None
-        self.update_sound_label()
+        self.update_sounds_listbox()
+        self.persist()
+
+    def remove_sound(self):
+        sel = self.sounds_listbox.curselection()
+        if not sel:
+            return
+        if self.settings["mode"] == "split":
+            return
+        index = sel[0]
+        current = self._all_sound_paths()
+        if len(current) <= 1:
+            messagebox.showinfo(APP_NAME, "At least one sound must remain.", parent=self.root)
+            return
+        current.pop(index)
+        if not self._reload_player(current):
+            return
+        self.settings["sound"] = current[0]
+        self.settings["extra_sounds"] = current[1:]
+        self.active_key = None
+        self.update_sounds_listbox()
         self.persist()
 
     def use_split(self):
@@ -855,8 +971,10 @@ class App:
             self.split_player.close()
         self.split_player = player
         self.settings["mode"] = "split"
+        self.settings["sound"] = ""
+        self.settings["extra_sounds"] = []
         self.active_key = None
-        self.update_sound_label()
+        self.update_sounds_listbox()
         self.persist()
 
     def play(self):
