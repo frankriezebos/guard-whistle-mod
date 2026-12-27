@@ -67,7 +67,7 @@ DEFAULT_SETTINGS = {
     "key": "B", "sound": "", "enabled": True,
     "mode": _default_mode(),
     "target": "", "timer": False, "timer_seconds": DOOR_TIMER_SECONDS,
-    "auto_whistle": False, "extra_sounds": [],
+    "auto_whistle": False, "extra_sounds": [], "dark_mode": None,
 }
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -253,7 +253,69 @@ def decode_audio(path):
     return bytes(samples)
 
 
-def check_for_update(callback):
+def system_prefers_dark():
+    """Return True if Windows is set to dark app mode."""
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                             r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        winreg.CloseKey(key)
+        return value == 0
+    except Exception:
+        return False
+
+
+THEME = {
+    "dark": {
+        "bg": "#1e1e1e", "fg": "#f0f0f0",
+        "entry_bg": "#2d2d2d", "entry_fg": "#f0f0f0",
+        "select_bg": "#0078d4", "select_fg": "#ffffff",
+        "frame_bg": "#1e1e1e", "button_bg": "#3a3a3a",
+        "trough": "#2d2d2d", "highlight": "#0078d4",
+    },
+    "light": {
+        "bg": "#f0f0f0", "fg": "#000000",
+        "entry_bg": "#ffffff", "entry_fg": "#000000",
+        "select_bg": "#0078d4", "select_fg": "#ffffff",
+        "frame_bg": "#f0f0f0", "button_bg": "#e1e1e1",
+        "trough": "#c8c8c8", "highlight": "#0078d4",
+    },
+}
+
+
+def apply_theme(root, dark, listboxes=None):
+    t = THEME["dark"] if dark else THEME["light"]
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure(".", background=t["bg"], foreground=t["fg"],
+                    fieldbackground=t["entry_bg"], troughcolor=t["trough"],
+                    selectbackground=t["select_bg"], selectforeground=t["select_fg"],
+                    insertcolor=t["fg"])
+    style.configure("TFrame", background=t["bg"])
+    style.configure("TLabel", background=t["bg"], foreground=t["fg"])
+    style.configure("TButton", background=t["button_bg"], foreground=t["fg"])
+    style.map("TButton", background=[("active", t["highlight"]), ("pressed", t["highlight"])],
+              foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
+    style.configure("TCheckbutton", background=t["bg"], foreground=t["fg"])
+    style.map("TCheckbutton", background=[("active", t["bg"])])
+    style.configure("TCombobox", fieldbackground=t["entry_bg"], foreground=t["entry_fg"],
+                    background=t["button_bg"], selectbackground=t["select_bg"],
+                    selectforeground=t["select_fg"])
+    style.map("TCombobox", fieldbackground=[("readonly", t["entry_bg"])],
+              foreground=[("readonly", t["entry_fg"])])
+    style.configure("TSpinbox", fieldbackground=t["entry_bg"], foreground=t["entry_fg"],
+                    background=t["button_bg"])
+    style.configure("TScrollbar", background=t["button_bg"], troughcolor=t["trough"],
+                    arrowcolor=t["fg"])
+    root.configure(bg=t["bg"])
+    if listboxes:
+        for lb in listboxes:
+            lb.configure(bg=t["entry_bg"], fg=t["entry_fg"],
+                         selectbackground=t["select_bg"], selectforeground=t["select_fg"])
+
+
+
     """Fetch the latest release tag in a background thread and call callback(tag) if newer."""
     def _run():
         try:
@@ -271,6 +333,27 @@ def check_for_update(callback):
                 callback(tag)
         except Exception:
             pass  # Silently ignore network errors, timeouts, bad responses
+    threading.Thread(target=_run, name="update-check", daemon=True).start()
+
+
+def check_for_update(callback):
+    """Fetch the latest release tag in a background thread and call callback(tag) if newer."""
+    def _run():
+        try:
+            req = urllib.request.Request(RELEASES_API_URL,
+                                         headers={"Accept": "application/vnd.github+json",
+                                                  "User-Agent": APP_NAME})
+            with urllib.request.urlopen(req, timeout=8) as response:
+                data = json.loads(response.read().decode())
+            tag = data.get("tag_name", "").lstrip("v")
+            if not tag:
+                return
+            latest = tuple(int(x) for x in tag.split("."))
+            current = tuple(int(x) for x in APP_VERSION.split("."))
+            if latest > current:
+                callback(tag)
+        except Exception:
+            pass
     threading.Thread(target=_run, name="update-check", daemon=True).start()
 
 
@@ -295,6 +378,7 @@ def load_settings(path):
         or not isinstance(settings.get("auto_whistle", False), bool)
         or not isinstance(settings.get("extra_sounds", []), list)
         or not all(isinstance(s, str) for s in settings.get("extra_sounds", []))
+        or (settings.get("dark_mode") is not None and not isinstance(settings.get("dark_mode"), bool))
     ):
         raise ValueError("Settings are invalid.")
     settings.setdefault("mode", DEFAULT_SETTINGS["mode"])
@@ -303,6 +387,7 @@ def load_settings(path):
     settings.setdefault("timer_seconds", DOOR_TIMER_SECONDS)
     settings.setdefault("auto_whistle", False)
     settings.setdefault("extra_sounds", [])
+    settings.setdefault("dark_mode", None)
     if settings["target"] and (not Path(settings["target"]).is_absolute() or Path(settings["target"]).suffix.lower() != ".exe"):
         raise ValueError("The saved application path is invalid.")
     return settings
@@ -772,6 +857,8 @@ class App:
         self.auto_whistle = tk.BooleanVar(value=self.settings["auto_whistle"])
         self.auto_whistled = False
         self.status = tk.StringVar()
+        _dark = self.settings["dark_mode"] if self.settings["dark_mode"] is not None else system_prefers_dark()
+        self.dark_mode = tk.BooleanVar(value=_dark)
 
         frame = ttk.Frame(root, padding=16)
         frame.grid(sticky="nsew")
@@ -825,9 +912,12 @@ class App:
         self.update_label = ttk.Label(frame, text="", cursor="hand2", foreground="blue")
         self.update_label.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 0))
         self.update_label.bind("<Button-1>", self._open_releases)
+        ttk.Checkbutton(frame, text="Dark mode", variable=self.dark_mode,
+                        command=self.toggle_dark_mode).grid(row=8, column=0, columnspan=3, sticky="w", pady=(10, 0))
         self.update_sounds_listbox()
         self.update_status()
         self.refresh_applications()
+        apply_theme(root, self.dark_mode.get(), listboxes=[self.sounds_listbox])
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(30, self.process_events)
         check_for_update(self._on_update_found)
@@ -943,9 +1033,13 @@ class App:
             self.status.set("Whistle key disabled.")
 
     def _on_update_found(self, tag):
-        self.root.after(0, lambda: self.update_label.configure(
-            text=f"Update available: version {tag} — click to download"
-        ))
+        def _show():
+            link_color = "#4db6ff" if self.dark_mode.get() else "blue"
+            self.update_label.configure(
+                text=f"Update available: version {tag} — click to download",
+                foreground=link_color,
+            )
+        self.root.after(0, _show)
 
     def _open_releases(self, _event=None):
         try:
@@ -953,6 +1047,14 @@ class App:
                 raise RuntimeError("No web browser was available.")
         except (OSError, RuntimeError, webbrowser.Error) as error:
             messagebox.showerror(APP_NAME, f"Could not open releases page: {error}", parent=self.root)
+
+    def toggle_dark_mode(self):
+        dark = self.dark_mode.get()
+        self.settings["dark_mode"] = dark
+        apply_theme(self.root, dark, listboxes=[self.sounds_listbox])
+        link_color = "#4db6ff" if dark else "blue"
+        self.update_label.configure(foreground=link_color)
+        self.persist()
 
     def add_sound(self):
         paths = filedialog.askopenfilenames(
