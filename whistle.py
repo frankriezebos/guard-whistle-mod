@@ -33,7 +33,7 @@ TRAIN_EXECUTABLES = {"railworks.exe", "railworks64.exe", "railworksdx12_64.exe"}
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
 MAX_AUDIO_SECONDS = 120
 MAX_INPUT_EVENTS = 256
-DOOR_TIMER_SECONDS = 30
+DOOR_TIMER_SECONDS = 35
 SETTINGS_PATH = Path(os.environ["LOCALAPPDATA"]) / "GuardWhistle" / "settings.json"
 KEYS = {chr(code): code for code in range(ord("A"), ord("Z") + 1)}
 KEYS.update({f"F{number}": 0x6F + number for number in range(1, 13)})
