@@ -797,7 +797,7 @@ class DoorOverlay:
 class App:
     def __init__(self, root):
         self.root = root
-        root.title(APP_NAME)
+        root.title(f"{APP_NAME} {APP_VERSION}")
         self.icons = [tk.PhotoImage(master=root, data=data, format="png") for data in ICON_DATA]
         root.iconphoto(True, *self.icons)
         root.resizable(False, False)
