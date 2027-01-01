@@ -1,5 +1,6 @@
 """A Windows companion that plays a guard whistle on a global key press."""
 
+import base64
 import ctypes
 from ctypes import wintypes
 from collections import Counter
@@ -26,6 +27,7 @@ from whistle_icon import ICON_DATA
 
 APP_NAME = "Guard Whistle"
 APP_VERSION = "1.1.0"
+APP_USER_MODEL_ID = "frankriezebos.GuardWhistle"
 RELEASES_URL = "https://github.com/frankriezebos/guard-whistle-mod/releases"
 RELEASES_API_URL = "https://api.github.com/repos/frankriezebos/guard-whistle-mod/releases/latest"
 ALL_APPS = "All applications"
@@ -72,6 +74,7 @@ DEFAULT_SETTINGS = {
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+shell32 = ctypes.WinDLL("shell32", use_last_error=True)
 winmm = ctypes.WinDLL("winmm")
 
 LRESULT = ctypes.c_ssize_t
@@ -116,6 +119,17 @@ user32.GetParent.argtypes = [wintypes.HWND]
 user32.GetParent.restype = wintypes.HWND
 user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
 user32.SetWindowPos.restype = wintypes.BOOL
+user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.SendMessageW.restype = LRESULT
+user32.CreateIconFromResourceEx.argtypes = [
+    ctypes.c_void_p, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD,
+    ctypes.c_int, ctypes.c_int, wintypes.UINT,
+]
+user32.CreateIconFromResourceEx.restype = wintypes.HICON
+user32.DestroyIcon.argtypes = [wintypes.HICON]
+user32.DestroyIcon.restype = wintypes.BOOL
+shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = [wintypes.LPCWSTR]
+shell32.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
 get_window_long = user32.GetWindowLongPtrW if ctypes.sizeof(ctypes.c_void_p) == 8 else user32.GetWindowLongW
 set_window_long = user32.SetWindowLongPtrW if ctypes.sizeof(ctypes.c_void_p) == 8 else user32.SetWindowLongW
 get_window_long.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -135,6 +149,26 @@ winmm.mciSendStringW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.UIN
 winmm.mciSendStringW.restype = wintypes.DWORD
 winmm.mciGetErrorStringW.argtypes = [wintypes.DWORD, wintypes.LPWSTR, wintypes.UINT]
 winmm.mciGetErrorStringW.restype = wintypes.BOOL
+
+
+def set_app_user_model_id():
+    """Give the process its own taskbar identity so Windows does not show Python's icon."""
+    shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+
+
+def apply_window_icons(root):
+    """Apply the whistle icon to the top-level window for the taskbar and Alt+Tab."""
+    root.update_idletasks()
+    hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
+    handles = []
+    for icon_type, data in ((0, ICON_DATA[0]), (1, ICON_DATA[-1])):  # ICON_SMALL, ICON_BIG
+        raw = base64.b64decode(data)
+        buffer = ctypes.create_string_buffer(raw, len(raw))
+        handle = user32.CreateIconFromResourceEx(buffer, len(raw), True, 0x00030000, 0, 0, 0)
+        if handle:
+            user32.SendMessageW(hwnd, 0x0080, icon_type, handle)  # WM_SETICON
+            handles.append(handle)
+    return handles
 
 
 def window_process_id(hwnd):
@@ -801,6 +835,7 @@ class App:
         self.icons = [tk.PhotoImage(master=root, data=data, format="png") for data in ICON_DATA]
         root.iconphoto(True, *self.icons)
         root.resizable(False, False)
+        self._hicons = apply_window_icons(root)
         self.events = queue.Queue(maxsize=MAX_INPUT_EVENTS)
         try:
             self.settings = load_settings(SETTINGS_PATH)
@@ -1265,9 +1300,13 @@ class App:
         except (OSError, RuntimeError) as error:
             messagebox.showerror(APP_NAME, f"Could not cleanly close: {error}", parent=self.root)
         self.root.destroy()
+        for handle in self._hicons:
+            user32.DestroyIcon(handle)
+        self._hicons.clear()
 
 
 def main():
+    set_app_user_model_id()
     root = tk.Tk()
     try:
         App(root)
